@@ -1,0 +1,84 @@
+name: Validate
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  tofu:
+    # Check names stay "tofu (floor)" / "tofu (latest)" when the floor moves,
+    # so branch protection does not need editing.
+    name: tofu (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Must equal required_version in versions.tf (see CONTRIBUTING.md merge checklist).
+          - name: floor
+            version: "1.12.12"
+          - name: latest
+            version: latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ matrix.version }}
+          tofu_wrapper: false
+
+      - name: Check formatting
+        run: tofu fmt -check -diff -recursive
+
+      - name: Initialize
+        run: tofu init -backend=false -input=false
+
+      - name: Validate
+        run: tofu validate
+
+  tflint:
+    name: tflint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up TFLint
+        uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.66.0
+
+      - name: Initialize TFLint
+        run: tflint --init
+        env:
+          # Avoids GitHub API rate limits when TFLint downloads plugins.
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Run TFLint
+        run: tflint --format=compact
+
+  links:
+    name: links
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Check Markdown links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          fail: true
+          # CHANGELOG.md is written by the release bot; a pull request cannot fix it.
+          args: >-
+            --no-progress
+            --max-retries 3
+            --retry-wait-time 10
+            --exclude-path CHANGELOG.md
+            './**/*.md'
